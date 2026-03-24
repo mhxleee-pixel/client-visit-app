@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>客戶拜訪紀錄查詢系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <style>
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans text-slate-800">
+
+    <div class="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8">
+        
+        <header class="mb-8 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div>
+                <h1 class="text-3xl font-bold text-slate-900 flex items-center gap-3 justify-center sm:justify-start">
+                    <i data-lucide="search-check" class="text-blue-600 w-8 h-8"></i>
+                    客戶拜訪紀錄查詢系統
+                </h1>
+                <p class="text-slate-500 mt-2">上傳歷史紀錄 Excel，輸入客戶名稱或關鍵字，快速調閱過往的所有拜訪細節。</p>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center gap-3 mt-4 sm:mt-0">
+                <div id="authContainer" class="flex items-center gap-3 bg-white px-4 py-2 rounded-xl shadow-sm border border-slate-200">
+                    <div id="userInfo" class="hidden items-center gap-2 text-sm font-medium text-slate-700">
+                        <i data-lucide="user-check" class="w-4 h-4 text-green-500"></i>
+                        <span id="userEmail"></span>
+                    </div>
+                    <button id="logoutBtn" class="hidden text-sm font-medium text-slate-500 hover:text-slate-700 transition-colors border-l border-slate-200 pl-3">登出</button>
+                </div>
+
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <div id="localStatusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200 shadow-sm transition-colors">
+                        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                        <span>本機記憶：等待中</span>
+                    </div>
+                <div id="cloudStatusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200 shadow-sm transition-colors">
+                    <i data-lucide="cloud-off" class="w-3.5 h-3.5"></i>
+                    <span>雲端備份：未連線</span>
+                </div>
+            </div>
+            </div>
+        </header>
+
+        <div id="loginPrompt" class="flex flex-col items-center justify-center py-12 bg-white rounded-2xl shadow-sm border border-slate-200 text-center max-w-md mx-auto mt-10 p-8">
+            <div class="w-20 h-20 bg-blue-50 rounded-full flex items-center justify-center mb-6">
+                <i data-lucide="shield-check" class="w-10 h-10 text-blue-500"></i>
+            </div>
+            <h2 class="text-2xl font-bold text-slate-800 mb-2">系統已鎖定</h2>
+            <p class="text-slate-500 mb-8 text-sm">本系統已啟用 Firebase 安全驗證。<br>請登入以存取客戶紀錄與雲端備份。<br><span class="text-xs text-slate-400 mt-1 block">(若需系統權限，請洽管理員為您開通帳號)</span></p>
+            
+            <div class="w-full space-y-4 mb-6">
+                <input type="email" id="emailInput" placeholder="電子信箱" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                <input type="password" id="passwordInput" placeholder="密碼" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">
+                <div id="authErrorMessage" class="hidden text-red-500 text-sm font-medium bg-red-50 px-3 py-2 rounded-lg border border-red-100 text-left"></div>
+            </div>
+
+            <div class="w-full flex gap-3">
+                <button id="firebaseLoginBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 rounded-xl transition-colors shadow-sm shadow-blue-600/20">登入系統</button>
+            </div>
+        </div>
+
+        <div id="mainAppContent" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <div class="lg:col-span-4 space-y-6">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+                    <h2 class="font-semibold text-lg flex items-center gap-2 mb-4">
+                        <i data-lucide="search" class="w-5 h-5 text-blue-500"></i>
+                        客戶名稱
+                    </h2>
+                    <div class="space-y-4">
+                        <input type="text" id="customerName" placeholder="輸入客戶名稱或關鍵字 (例如：台積電)" 
+                            class="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all">
+                        <button id="searchBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="list-filter" class="w-4 h-4"></i>
+                            <span>查詢紀錄</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+                    <h2 class="font-semibold text-lg flex items-center gap-2 mb-4">
+                        <i data-lucide="edit-3" class="w-5 h-5 text-amber-500"></i>
+                        3. 資料維護
+                    </h2>
+                    <div class="space-y-3">
+                        <button id="addRecordBtn" class="w-full bg-amber-500 hover:bg-amber-600 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                            <span>新增拜訪紀錄</span>
+                        </button>
+                        
+                        <label class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer">
+                            <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+                            <span>批次匯入 Excel</span>
+                            <input type="file" id="batchImportFile" accept=".xlsx, .xls" class="hidden">
+                        </label>
+                        
+                        <button id="undoImportBtn" class="hidden w-full bg-orange-50 hover:bg-orange-100 text-orange-600 font-medium py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 border border-orange-200">
+                            <i data-lucide="undo-2" class="w-4 h-4"></i>
+                            <span>復原上一次的匯入</span>
+                        </button>
+
+                        <button id="exportBtn" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>下載最新 Excel</span>
+                        </button>
+                        
+                        <hr class="border-slate-100 my-2">
+                        
+                        <button id="resetDataBtn" class="w-full bg-red-50 hover:bg-red-100 text-red-600 font-medium py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2 border border-red-200">
+                            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                            <span>清除並重置系統</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="systemMessage" class="hidden p-4 rounded-lg text-sm border"></div>
+            </div>
+
+            <div class="lg:col-span-8 h-full">
+                <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-1 flex flex-col h-[600px] lg:h-full relative">
+                    <div class="flex items-center justify-between p-4 border-b border-slate-100">
+                        <h2 class="font-semibold text-slate-700 flex items-center gap-2">
+                            <i data-lucide="history" class="w-5 h-5"></i>
+                            查詢結果
+                        </h2>
+                        <span id="resultCount" class="text-sm text-slate-500 hidden font-medium bg-slate-100 px-3 py-1 rounded-full"></span>
+                    </div>
+
+                    <div class="p-6 flex-1 overflow-y-auto no-scrollbar relative bg-slate-50/50">
+                        <div id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400">
+                            <i data-lucide="search-x" class="w-16 h-16 mb-4 opacity-30"></i>
+                            <p class="text-center">設定完成後，輸入關鍵字並點擊「查詢紀錄」<br>這裡將列出所有相關的歷史拜訪細節。</p>
+                        </div>
+                        <div id="resultContainer" class="hidden space-y-4"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="addModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
+            <div class="flex items-center justify-between p-5 border-b border-slate-100">
+                <h3 class="text-xl font-bold text-slate-800">新增拜訪紀錄</h3>
+                <button id="closeModalBtn" class="text-slate-400 hover:text-slate-600 transition-colors">
+                    <i data-lucide="x" class="w-6 h-6"></i>
+                </button>
+            </div>
+            <div class="p-5 overflow-y-auto no-scrollbar flex-1" id="modalFormContainer"></div>
+            <div class="p-5 border-t border-slate-100 flex gap-3">
+                <button id="cancelAddBtn" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 rounded-lg transition-colors">取消</button>
+                <button id="saveRecordBtn" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition-colors">儲存紀錄</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="resetConfirmModal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden flex flex-col transform transition-all">
+            <div class="p-6 text-center">
+                <div class="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <i data-lucide="alert-triangle" class="w-8 h-8 text-red-500"></i>
+                </div>
+                <h3 class="text-xl font-bold text-slate-800 mb-2">確定要清除所有資料嗎？</h3>
+                <p class="text-slate-500 text-sm">
+                    這個動作將會清空系統與雲端內的所有紀錄。<br>
+                    <span class="text-slate-400 mt-1 inline-block">(若您剛才匯入了錯誤的檔案，清除後可由上方重新載入正確的 Excel 檔案)</span>
+                </p>
+            </div>
+            <div class="p-5 bg-slate-50 border-t border-slate-100 flex gap-3">
+                <button id="cancelResetBtn" class="flex-1 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium py-2.5 rounded-lg transition-colors">取消</button>
+                <button id="confirmResetBtn" class="flex-1 bg-red-500 hover:bg-red-600 text-white font-medium py-2.5 rounded-lg transition-colors shadow-sm shadow-red-500/30">確定清除</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const __firebase_config = JSON.stringify({
+            apiKey: "AIzaSyC9fwzIsYtnnzzC5Un9u6HTsK3lR1RDhaA",
+            authDomain: "clientvisitdb.firebaseapp.com",
+            projectId: "clientvisitdb",
+            storageBucket: "clientvisitdb.firebasestorage.app",
+            messagingSenderId: "158448570433",
+            appId: "1:158448570433:web:44e1f6c96cd1823aa936c0",
+            measurementId: "G-WJCVPWS0CW"
+        });
+        const __app_id = "my_client_visit_system_01"; // 這是您的系統代號，不需修改
+    </script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        // 載入 Firebase Auth 模組 (取代原本的匿名登入，改為信箱密碼登入)
+        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        try {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+
+                // UI 元素綁定
+                const loginPrompt = document.getElementById('loginPrompt');
+                const mainAppContent = document.getElementById('mainAppContent');
+                const userInfo = document.getElementById('userInfo');
+                const userEmail = document.getElementById('userEmail');
+                const logoutBtn = document.getElementById('logoutBtn');
+                
+                const emailInput = document.getElementById('emailInput');
+                const passwordInput = document.getElementById('passwordInput');
+                const firebaseLoginBtn = document.getElementById('firebaseLoginBtn');
+                const authErrorMessage = document.getElementById('authErrorMessage');
+
+                const showAuthError = (msg) => {
+                    if(authErrorMessage) {
+                        authErrorMessage.textContent = msg;
+                        authErrorMessage.classList.remove('hidden');
+                    }
+                };
+
+                // ===== 綁定登入按鈕事件 =====
+                firebaseLoginBtn?.addEventListener('click', async () => {
+                    authErrorMessage?.classList.add('hidden');
+                    const email = emailInput?.value.trim();
+                    const password = passwordInput?.value.trim();
+                    
+                    if (!email || !password) return showAuthError("請輸入信箱與密碼！");
+
+                    const originalText = firebaseLoginBtn.textContent;
+                    firebaseLoginBtn.textContent = "處理中...";
+                    
+                    try {
+                        await signInWithEmailAndPassword(auth, email, password);
+                        // 登入成功後，Firebase 會自動觸發 onAuthStateChanged
+                    } catch (error) {
+                        console.error(error);
+                        if (error.code === 'auth/invalid-credential') showAuthError("信箱或密碼錯誤！");
+                        else showAuthError("登入失敗：" + error.message);
+                    } finally {
+                        firebaseLoginBtn.textContent = originalText;
+                    }
+                });
+
+                // ===== 綁定登出按鈕事件 =====
+                logoutBtn?.addEventListener('click', () => {
+                    signOut(auth);
+                });
+
+                // ===== 監聽登入狀態改變 =====
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        // 已經登入
+                        window.__firebase_user_id = user.uid;
+                        window.__firebase_db = db;
+                        window.__firebase_app_id = appId;
+
+                        // 更新畫面為解鎖狀態
+                        loginPrompt?.classList.add('hidden');
+                        mainAppContent?.classList.remove('hidden');
+                        userInfo?.classList.remove('hidden');
+                        userInfo?.classList.add('flex');
+                        if (userEmail) userEmail.textContent = user.email;
+                        logoutBtn?.classList.remove('hidden');
+                        
+                        // 清空輸入框密碼
+                        if(emailInput) emailInput.value = '';
+                        if(passwordInput) passwordInput.value = '';
+
+                        // 1. 登入成功後，先嘗試載入該「特定使用者」的專屬本機記憶
+                        if (typeof window.loadFromLocalStorage === 'function' && window.loadFromLocalStorage() && window.getGlobalExcelData().length > 0) {
+                            const fileStatus = document.getElementById('fileStatus');
+                            if (fileStatus) {
+                                fileStatus.className = "flex items-center gap-2 p-3 bg-indigo-50 text-indigo-700 text-sm rounded-lg border border-indigo-200 mt-2";
+                                fileStatus.innerHTML = `<i data-lucide="smartphone" class="w-4 h-4"></i><span>已自動載入本機記憶 (${window.getGlobalExcelData().length} 筆)</span>`;
+                                fileStatus.classList.remove('hidden');
+                            }
+                            if(window.lucide) window.lucide.createIcons();
+                        }
+
+                        // 2. 開始載入雲端資料
+                        if (window.updateCloudBadge) window.updateCloudBadge('syncing', '檢查中...');
+                        try {
+                            const metaRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'excel_meta');
+                            const metaSnap = await getDoc(metaRef);
+                            
+                            if (metaSnap.exists()) {
+                                if (window.updateCloudBadge) window.updateCloudBadge('syncing', '下載中...');
+                                const { numChunks, headers } = metaSnap.data();
+                                let fullJsonString = '';
+                                for (let i = 0; i < numChunks; i++) {
+                                    const chunkRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', `excel_chunk_${i}`);
+                                    const chunkSnap = await getDoc(chunkRef);
+                                    if (chunkSnap.exists()) fullJsonString += chunkSnap.data().data;
+                                }
+                                if (fullJsonString) {
+                                    const cachedData = JSON.parse(fullJsonString);
+                                    const cachedHeaders = headers ? JSON.parse(headers) : [];
+                                    if (window.onExcelLoadedFromCloud) window.onExcelLoadedFromCloud(cachedData, cachedHeaders);
+                                }
+                            } else {
+                                // 如果是剛註冊的新帳號，雲端是空的。檢查本機有沒有資料，有的話幫他上傳
+                                if (window.getGlobalExcelData && window.getGlobalExcelData().length > 0 && window.saveExcelToCloud) {
+                                    window.saveExcelToCloud(window.getGlobalExcelData(), window.getGlobalHeaders(), (current, total) => {
+                                        const percent = Math.round((current / total) * 100);
+                                        if (window.updateCloudBadge) window.updateCloudBadge('syncing', `上傳中 ${percent}%`);
+                                    }).then(res => {
+                                        if (res.success && window.updateCloudBadge) window.updateCloudBadge('success');
+                                    });
+                                } else {
+                                    if (window.updateCloudBadge) window.updateCloudBadge('success');
+                                }
+                            }
+                        } catch (e) {
+                            console.error("讀取雲端 Excel 失敗", e);
+                            if (window.updateCloudBadge) window.updateCloudBadge('error');
+                        }
+                    } else {
+                        // 登出或未登入狀態
+                        window.__firebase_user_id = null;
+                        
+                        // 徹底清除全域記憶體資料，防止跨帳號外洩 (關鍵修復)
+                        if (typeof window.clearMemoryData === 'function') {
+                            window.clearMemoryData();
+                        }
+                        
+                        // 鎖定畫面
+                        loginPrompt?.classList.remove('hidden');
+                        mainAppContent?.classList.add('hidden');
+                        userInfo?.classList.add('hidden');
+                        userInfo?.classList.remove('flex');
+                        if (userEmail) userEmail.textContent = '';
+                        logoutBtn?.classList.add('hidden');
+
+                        // 保護隱私，登出時清空畫面上的搜尋結果
+                        const resultContainer = document.getElementById('resultContainer');
+                        const emptyState = document.getElementById('emptyState');
+                        const resultCount = document.getElementById('resultCount');
+                        if(resultContainer) {
+                            resultContainer.innerHTML = '';
+                            resultContainer.classList.add('hidden');
+                        }
+                        if(emptyState) emptyState.classList.remove('hidden');
+                        if(resultCount) resultCount.classList.add('hidden');
+                    }
+                });
+                
+                window.saveExcelToCloud = async (data, headers, onProgress) => {
+                    if (window.__firebase_user_id && window.__firebase_db) {
+                        try {
+                            const jsonString = JSON.stringify(data);
+                            const chunkSize = 250000; 
+                            const numChunks = Math.ceil(jsonString.length / chunkSize);
+
+                            const metaRef = doc(window.__firebase_db, 'artifacts', window.__firebase_app_id, 'users', window.__firebase_user_id, 'settings', 'excel_meta');
+                            await setDoc(metaRef, { numChunks: numChunks, headers: JSON.stringify(headers || []) });
+
+                            if (onProgress) onProgress(0, numChunks);
+
+                            for (let i = 0; i < numChunks; i++) {
+                                const chunkStr = jsonString.substring(i * chunkSize, (i + 1) * chunkSize);
+                                const chunkRef = doc(window.__firebase_db, 'artifacts', window.__firebase_app_id, 'users', window.__firebase_user_id, 'settings', `excel_chunk_${i}`);
+                                await setDoc(chunkRef, { data: chunkStr });
+                                if (onProgress) onProgress(i + 1, numChunks);
+                            }
+                            return { success: true };
+                        } catch (e) {
+                            console.error("儲存 Excel 資料失敗", e);
+                            return { success: false, reason: "error" };
+                        }
+                    }
+                    return { success: false, reason: "no_auth" };
+                };
+            }
+        } catch (error) {
+            console.error("Firebase 初始化失敗", error);
+        }
+    </script>
+
+    <script>
+        lucide.createIcons();
+
+        let globalExcelData = [];
+        let globalHeaders = [];      
+        let historyExcelData = null; 
+        let historyHeaders = null;   
+
+        window.getGlobalExcelData = () => globalExcelData;
+        window.getGlobalHeaders = () => globalHeaders;
+
+        function updateLocalBadge(state) {
+            const badge = document.getElementById('localStatusBadge');
+            if (!badge) return;
+            badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border shadow-sm transition-colors";
+            if (state === 'empty') {
+                badge.classList.add('bg-slate-100', 'text-slate-500', 'border-slate-200');
+                badge.innerHTML = `<i data-lucide="smartphone" class="w-3.5 h-3.5"></i><span>本機記憶：無資料</span>`;
+            } else if (state === 'success') {
+                badge.classList.add('bg-indigo-50', 'text-indigo-600', 'border-indigo-200');
+                badge.innerHTML = `<i data-lucide="smartphone" class="w-3.5 h-3.5"></i><span>本機記憶：已同步</span>`;
+            } else if (state === 'error') {
+                badge.classList.add('bg-red-50', 'text-red-600', 'border-red-200');
+                badge.innerHTML = `<i data-lucide="alert-circle" class="w-3.5 h-3.5"></i><span>本機記憶：儲存失敗</span>`;
+            }
+            lucide.createIcons();
+        }
+
+        function updateCloudBadge(state, msg = '') {
+            const badge = document.getElementById('cloudStatusBadge');
+            if (!badge) return;
+            badge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border shadow-sm transition-colors";
+            if (state === 'offline') {
+                badge.classList.add('bg-slate-100', 'text-slate-500', 'border-slate-200');
+                badge.innerHTML = `<i data-lucide="cloud-off" class="w-3.5 h-3.5"></i><span>雲端備份：離線 (本機模式)</span>`;
+            } else if (state === 'syncing') {
+                badge.classList.add('bg-blue-50', 'text-blue-600', 'border-blue-200');
+                badge.innerHTML = `<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>雲端備份：同步中... ${msg}</span>`;
+            } else if (state === 'success') {
+                badge.classList.add('bg-green-50', 'text-green-600', 'border-green-200');
+                badge.innerHTML = `<i data-lucide="cloud-check" class="w-3.5 h-3.5"></i><span>雲端備份：已同步</span>`;
+            } else if (state === 'error') {
+                badge.classList.add('bg-amber-50', 'text-amber-600', 'border-amber-200');
+                badge.innerHTML = `<i data-lucide="cloud-alert" class="w-3.5 h-3.5"></i><span>雲端備份：容量過大</span>`;
+            }
+            lucide.createIcons();
+        }
+        window.updateCloudBadge = updateCloudBadge;
+
+        // 清除記憶體內的全域變數與重置畫面狀態
+        window.clearMemoryData = () => {
+            globalExcelData = [];
+            globalHeaders = [];
+            historyExcelData = null;
+            historyHeaders = null;
+            const fileStatus = document.getElementById('fileStatus');
+            if (fileStatus) fileStatus.classList.add('hidden');
+        };
+
+        function getStorageKey(type) {
+            // 使用者的 UID 作為記憶鑰匙，未登入時給予匿名金鑰避免報錯
+            const uid = window.__firebase_user_id || 'anonymous';
+            return `client_visit_${type}_${uid}`;
+        }
+
+        window.saveToLocalStorage = function(data, headers) {
+            if (!window.__firebase_user_id) return;
+            try {
+                localStorage.setItem(getStorageKey('data'), JSON.stringify(data));
+                localStorage.setItem(getStorageKey('headers'), JSON.stringify(headers));
+                updateLocalBadge('success'); 
+            } catch (error) {
+                console.warn("本機記憶空間不足", error);
+                updateLocalBadge('error'); 
+            }
+        }
+
+        window.loadFromLocalStorage = function() {
+            if (!window.__firebase_user_id) return false;
+            try {
+                const savedData = localStorage.getItem(getStorageKey('data'));
+                const savedHeaders = localStorage.getItem(getStorageKey('headers'));
+                if (savedData && savedHeaders) {
+                    globalExcelData = JSON.parse(savedData);
+                    globalHeaders = JSON.parse(savedHeaders);
+                    updateLocalBadge('success'); 
+                    return true;
+                }
+            } catch (error) {
+                console.warn("讀取本機記憶失敗", error);
+                updateLocalBadge('error');
+            }
+            updateLocalBadge('empty'); 
+            return false;
+        }
+
+        function clearLocalStorage() {
+            if (!window.__firebase_user_id) return;
+            localStorage.removeItem(getStorageKey('data'));
+            localStorage.removeItem(getStorageKey('headers'));
+            updateLocalBadge('empty'); 
+        }
+
+        const fileInput = document.getElementById('excelFile');
+        const fileStatus = document.getElementById('fileStatus');
+        const searchBtn = document.getElementById('searchBtn');
+        const customerNameInput = document.getElementById('customerName');
+        const systemMessage = document.getElementById('systemMessage');
+        const emptyState = document.getElementById('emptyState');
+        const resultContainer = document.getElementById('resultContainer');
+        const resultCount = document.getElementById('resultCount');
+
+        const addRecordBtn = document.getElementById('addRecordBtn');
+        const batchImportFile = document.getElementById('batchImportFile');
+        const undoImportBtn = document.getElementById('undoImportBtn');
+        const exportBtn = document.getElementById('exportBtn');
+        const resetDataBtn = document.getElementById('resetDataBtn');
+        const addModal = document.getElementById('addModal');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        const cancelAddBtn = document.getElementById('cancelAddBtn');
+        const saveRecordBtn = document.getElementById('saveRecordBtn');
+        const modalFormContainer = document.getElementById('modalFormContainer');
+
+        const resetConfirmModal = document.getElementById('resetConfirmModal');
+        const cancelResetBtn = document.getElementById('cancelResetBtn');
+        const confirmResetBtn = document.getElementById('confirmResetBtn');
+
+        // 原本在此處寫死的全域 loadFromLocalStorage() 已經移除，改由登入後觸發，確保資料隔離安全。
+
+        window.onExcelLoadedFromCloud = (data, cachedHeaders) => {
+            globalExcelData = data;
+            if (cachedHeaders && cachedHeaders.length > 0) {
+                globalHeaders = cachedHeaders;
+            } else if (data.length > 0) {
+                const cols = new Set();
+                data.forEach(row => Object.keys(row).forEach(k => {
+                    if (!k.startsWith('__EMPTY')) cols.add(k);
+                }));
+                globalHeaders = Array.from(cols);
+            }
+            
+            saveToLocalStorage(globalExcelData, globalHeaders);
+            
+            if (fileStatus) {
+                fileStatus.className = "flex items-center gap-2 p-3 bg-blue-50 text-blue-700 text-sm rounded-lg border border-blue-200 mt-2";
+                fileStatus.innerHTML = `<i data-lucide="cloud-download" class="w-4 h-4"></i><span>已優先載入雲端備份 (${data.length} 筆)</span>`;
+                fileStatus.classList.remove('hidden');
+            }
+            lucide.createIcons();
+            updateCloudBadge('success');
+
+            if (customerNameInput && customerNameInput.value.trim() !== '') {
+                searchBtn?.click();
+            } else {
+                if(resultContainer) {
+                   resultContainer.innerHTML = '';
+                   resultContainer.classList.add('hidden');
+                }
+                emptyState?.classList.remove('hidden');
+                resultCount?.classList.add('hidden');
+            }
+        };
+
+        function showMessage(msg, type = 'error') {
+            if (!systemMessage) return;
+            systemMessage.className = `p-4 rounded-lg text-sm border mt-4 ${type === 'error' ? 'bg-red-50 text-red-700 border-red-200' : type === 'success' ? 'bg-green-50 text-green-700 border-green-200' : type === 'info' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-700 border-slate-200'}`;
+            systemMessage.innerHTML = `<div class="flex justify-between items-start gap-3"><div class="flex-1 break-words">${msg}</div><button onclick="document.getElementById('systemMessage')?.classList.add('hidden')" class="shrink-0 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-4 h-4"></i></button></div>`;
+            lucide.createIcons();
+            systemMessage.classList.remove('hidden');
+        }
+
+        function clean(str) {
+            if (str === null || str === undefined) return "";
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        fileInput?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            historyExcelData = null;
+            historyHeaders = null;
+            undoImportBtn?.classList.add('hidden');
+
+            if (fileStatus) {
+                fileStatus.classList.remove('hidden');
+                fileStatus.className = "flex items-center gap-2 p-3 bg-blue-50 text-blue-700 text-sm rounded-lg border border-blue-200 mt-2";
+                fileStatus.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span id="initialImportProgressText">正在解析 Excel 內容...</span>`;
+            }
+            lucide.createIcons();
+
+            setTimeout(() => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const workbook = XLSX.read(new Uint8Array(event.target.result), { type: 'array' });
+                        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const rawData = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+                        
+                        globalExcelData = rawData.map(row => {
+                            const cleanRow = {};
+                            for (let k in row) cleanRow[k.replace(/\s+/g, '')] = row[k];
+                            return cleanRow;
+                        });
+                        
+                        const rawHeaders = XLSX.utils.sheet_to_json(sheet, { header: 1 })[0] || [];
+                        globalHeaders = rawHeaders
+                            .filter(col => col && !String(col).startsWith('__EMPTY'))
+                            .map(col => String(col).replace(/\s+/g, ''));
+
+                        saveToLocalStorage(globalExcelData, globalHeaders);
+
+                        if (window.saveExcelToCloud) {
+                            updateCloudBadge('syncing', '0%');
+                            window.saveExcelToCloud(globalExcelData, globalHeaders, (current, total) => {
+                                const percent = Math.round((current / total) * 100);
+                                updateCloudBadge('syncing', `${percent}%`);
+                            }).then(res => {
+                                if (res.success) {
+                                    updateCloudBadge('success');
+                                    if (fileStatus) {
+                                        fileStatus.className = "flex items-center gap-2 p-3 bg-green-50 text-green-700 text-sm rounded-lg border border-green-200 mt-2";
+                                        fileStatus.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>成功載入 ${globalExcelData.length} 筆資料 (已自動記憶)</span>`;
+                                    }
+                                } else if (res.reason === 'too_large') {
+                                    updateCloudBadge('error');
+                                    if (fileStatus) {
+                                        fileStatus.innerHTML = `<i data-lucide="alert-triangle" class="w-4 h-4 text-amber-500"></i><span class="text-amber-700">載入 ${globalExcelData.length} 筆 (檔案過大，已安全存於本機)</span>`;
+                                        fileStatus.className = "flex items-center gap-2 p-3 bg-amber-50 text-amber-700 text-sm rounded-lg border border-amber-200 mt-2";
+                                    }
+                                } else {
+                                    updateCloudBadge('offline');
+                                    if (fileStatus) {
+                                        fileStatus.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 text-green-500"></i><span class="text-green-700">成功載入 ${globalExcelData.length} 筆資料 (已存本機記憶)</span>`;
+                                        fileStatus.className = "flex items-center gap-2 p-3 bg-green-50 text-green-700 text-sm rounded-lg border border-green-200 mt-2";
+                                    }
+                                }
+                                lucide.createIcons();
+                            });
+                        } else {
+                            updateCloudBadge('offline');
+                            if (fileStatus) {
+                                fileStatus.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 text-green-500"></i><span class="text-green-700">成功載入 ${globalExcelData.length} 筆資料 (已存本機記憶)</span>`;
+                                fileStatus.className = "flex items-center gap-2 p-3 bg-green-50 text-green-700 text-sm rounded-lg border border-green-200 mt-2";
+                            }
+                            lucide.createIcons();
+                        }
+                    } catch (err) {
+                        showMessage("Excel 讀取失敗，請確認檔案格式是否正確。");
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            }, 50);
+        });
+
+        customerNameInput?.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') searchBtn?.click();
+        });
+
+        searchBtn?.addEventListener('click', () => {
+            systemMessage?.classList.add('hidden');
+            const target = customerNameInput?.value.trim().toLowerCase() || "";
+            
+            if (globalExcelData.length === 0) return showMessage("請先載入 Excel 檔案");
+            if (!target) return showMessage("請輸入客戶名稱或關鍵字");
+
+            const keywords = target.split(/\s+/);
+            const matches = globalExcelData.filter(row => {
+                const rowContent = Object.values(row).map(v => String(v).toLowerCase()).join(' ');
+                return keywords.every(kw => rowContent.includes(kw));
+            }).reverse();
+            
+            emptyState?.classList.add('hidden');
+            resultContainer?.classList.remove('hidden');
+            if(resultContainer) resultContainer.innerHTML = ''; 
+            
+            if (matches.length === 0) {
+                resultCount?.classList.add('hidden');
+                if(resultContainer) {
+                    resultContainer.innerHTML = `
+                        <div class="flex flex-col items-center justify-center py-16 text-slate-500">
+                            <i data-lucide="file-question" class="w-12 h-12 mb-3 text-slate-300"></i>
+                            <p class="text-lg">找不到與「<span class="font-semibold text-slate-700">${clean(target)}</span>」相關的紀錄</p>
+                        </div>`;
+                }
+                lucide.createIcons();
+                return;
+            }
+
+            if(resultCount) {
+                resultCount.textContent = `共找到 ${matches.length} 筆`;
+                resultCount.classList.remove('hidden');
+            }
+
+            let htmlContent = '';
+            matches.forEach((row, index) => {
+                let cardHtml = `
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md transition-shadow">
+                        <div class="bg-blue-50/50 border-b border-slate-100 px-5 py-3 flex justify-between items-center">
+                            <h3 class="font-semibold text-blue-800 flex items-center gap-2">
+                                <i data-lucide="bookmark" class="w-4 h-4 text-blue-500"></i>
+                                紀錄 ${index + 1}
+                            </h3>
+                        </div>
+                        <div class="p-5 space-y-3">
+                `;
+                for (const [key, value] of Object.entries(row)) {
+                    if (key && !key.startsWith('__EMPTY') && value !== undefined && value !== '') {
+                        cardHtml += `
+                            <div class="flex flex-col sm:flex-row sm:gap-4 border-b border-slate-50 border-dashed last:border-0 pb-2 last:pb-0">
+                                <span class="font-medium text-slate-500 min-w-[120px] shrink-0">${clean(key)}</span>
+                                <span class="text-slate-800 break-words whitespace-pre-wrap mt-1 sm:mt-0">${clean(value)}</span>
+                            </div>
+                        `;
+                    }
+                }
+                cardHtml += `</div></div>`;
+                htmlContent += cardHtml;
+            });
+            if(resultContainer) resultContainer.innerHTML = htmlContent;
+            lucide.createIcons();
+        });
+
+        batchImportFile?.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            showMessage(`⏳ 正在讀取檔案「${file.name}」...`, 'info');
+            if (fileStatus) {
+                fileStatus.classList.remove('hidden');
+                fileStatus.className = "flex items-center gap-2 p-3 bg-blue-50 text-blue-700 text-sm rounded-lg border border-blue-200 mt-2";
+                fileStatus.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i><span id="importProgressText">正在解析 Excel 內容...</span>`;
+            }
+            lucide.createIcons();
+
+            setTimeout(() => {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const workbook = XLSX.read(new Uint8Array(event.target.result), { type: 'array' });
+                        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const rawNewData = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+                        
+                        if (rawNewData.length === 0) return showMessage("❌ 匯入失敗：檔案中沒有讀取到任何資料。", 'error');
+
+                        const newData = rawNewData.map(row => {
+                            const cleanRow = {};
+                            for (let k in row) cleanRow[k.replace(/\s+/g, '')] = row[k];
+                            return cleanRow;
+                        });
+
+                        historyExcelData = JSON.parse(JSON.stringify(globalExcelData));
+                        historyHeaders = JSON.parse(JSON.stringify(globalHeaders));
+
+                        const rawHeaders = XLSX.utils.sheet_to_json(sheet, { header: 1 })[0] || [];
+                        rawHeaders.forEach(col => {
+                            const colStr = String(col).replace(/\s+/g, '');
+                            if (colStr && !colStr.startsWith('__EMPTY') && !globalHeaders.includes(colStr)) {
+                                globalHeaders.push(colStr);
+                            }
+                        });
+
+                        globalExcelData = globalExcelData.concat(newData);
+                        saveToLocalStorage(globalExcelData, globalHeaders);
+                        
+                        const updateSuccessUI = () => {
+                            showMessage(`✅ 批次匯入成功！新增了 ${newData.length} 筆紀錄。目前系統共 ${globalExcelData.length} 筆資料`, 'success');
+                            undoImportBtn?.classList.remove('hidden');
+                            if (fileStatus) {
+                                fileStatus.classList.remove('hidden');
+                                fileStatus.className = "flex items-center gap-2 p-3 bg-green-50 text-green-700 text-sm rounded-lg border border-green-200 mt-2";
+                                fileStatus.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>總資料量：${globalExcelData.length} 筆 (最新批次匯入 ${newData.length} 筆)</span>`;
+                            }
+                            lucide.createIcons();
+                        };
+                        
+                        if (window.saveExcelToCloud) {
+                            updateCloudBadge('syncing', '0%');
+                            window.saveExcelToCloud(globalExcelData, globalHeaders, (current, total) => {
+                                const percent = Math.round((current / total) * 100);
+                                updateCloudBadge('syncing', `${percent}%`);
+                            }).then(res => {
+                                if (res.success) updateCloudBadge('success');
+                                else if (res.reason === 'too_large') updateCloudBadge('error');
+                                else updateCloudBadge('offline');
+                                updateSuccessUI();
+                            });
+                        } else {
+                            updateCloudBadge('offline');
+                            updateSuccessUI();
+                        }
+
+                        if (customerNameInput && customerNameInput.value.trim() !== '') searchBtn?.click();
+                        e.target.value = '';
+
+                    } catch (err) {
+                        showMessage("❌ 批次匯入失敗，請確認檔案是否為有效的 Excel 格式。", 'error');
+                        console.error(err);
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            }, 50);
+        });
+
+        undoImportBtn?.addEventListener('click', () => {
+            if (!historyExcelData) return;
+            if (confirm("確定要取消剛才的批次匯入，回復到匯入前的狀態嗎？")) {
+                globalExcelData = historyExcelData;
+                globalHeaders = historyHeaders;
+                undoImportBtn.classList.add('hidden');
+                historyExcelData = null;
+                historyHeaders = null;
+                
+                saveToLocalStorage(globalExcelData, globalHeaders);
+                if (fileStatus) {
+                    fileStatus.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4"></i><span>總資料量：${globalExcelData.length} 筆 (已復原匯入)</span>`;
+                }
+                lucide.createIcons();
+                showMessage("✅ 已成功復原，退回至上一次的資料狀態！", "success");
+                
+                if (window.saveExcelToCloud) {
+                    updateCloudBadge('syncing');
+                    window.saveExcelToCloud(globalExcelData, globalHeaders).then(res => {
+                        if (res.success) updateCloudBadge('success');
+                        else updateCloudBadge('offline');
+                    });
+                }
+                
+                if (customerNameInput && customerNameInput.value.trim() !== '') {
+                    searchBtn?.click();
+                } else {
+                    if (resultContainer) {
+                        resultContainer.innerHTML = '';
+                        resultContainer.classList.add('hidden');
+                    }
+                    emptyState?.classList.remove('hidden');
+                    resultCount?.classList.add('hidden');
+                }
+            }
+        });
+
+        addRecordBtn?.addEventListener('click', () => {
+            if (globalExcelData.length === 0) return showMessage("請先載入 Excel 檔案！系統需要讀取您的 Excel 欄位格式，才能為您產生新增表單。");
+            if (globalHeaders.length === 0) return showMessage("目前的 Excel 沒有有效的欄位格式。");
+
+            if (modalFormContainer) {
+                modalFormContainer.innerHTML = '';
+                globalHeaders.forEach(col => {
+                    const div = document.createElement('div');
+                    div.className = 'mb-4';
+                    const colNameClean = clean(col);
+                    const isLongText = ['說明', '內容', '備註', '紀錄', '細節', 'description', 'notes'].some(kw => colNameClean.includes(kw));
+                    const isDate = colNameClean.includes('日期') || colNameClean.includes('Date');
+
+                    let inputHtml = isLongText ? 
+                        `<textarea data-col="${colNameClean}" rows="3" class="dynamic-input w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"></textarea>` : 
+                        `<input type="${isDate ? 'date' : 'text'}" data-col="${colNameClean}" class="dynamic-input w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all">`;
+                    
+                    div.innerHTML = `<label class="block text-sm font-medium text-slate-700 mb-1">${colNameClean}</label>${inputHtml}`;
+                    modalFormContainer.appendChild(div);
+                });
+            }
+            addModal?.classList.remove('hidden');
+        });
+
+        const closeModal = () => addModal?.classList.add('hidden');
+        closeModalBtn?.addEventListener('click', closeModal);
+        cancelAddBtn?.addEventListener('click', closeModal);
+
+        saveRecordBtn?.addEventListener('click', () => {
+            if (!modalFormContainer) return;
+            const inputs = modalFormContainer.querySelectorAll('.dynamic-input');
+            const newRecord = {};
+            let hasData = false;
+
+            inputs.forEach(input => {
+                const colName = input.getAttribute('data-col');
+                const value = input.value.trim();
+                if (value) { newRecord[colName] = value; hasData = true; }
+            });
+
+            if (!hasData) return alert("請至少輸入一個欄位的資料！");
+
+            historyExcelData = null;
+            historyHeaders = null;
+            undoImportBtn?.classList.add('hidden');
+
+            globalExcelData.push(newRecord);
+            saveToLocalStorage(globalExcelData, globalHeaders);
+            
+            if (window.saveExcelToCloud) {
+                updateCloudBadge('syncing');
+                window.saveExcelToCloud(globalExcelData, globalHeaders).then(res => {
+                    if (res.success) {
+                        updateCloudBadge('success');
+                        showMessage(`成功新增 1 筆紀錄！目前總共 ${globalExcelData.length} 筆資料。`, 'success');
+                    } else {
+                        updateCloudBadge('offline');
+                        showMessage(`成功新增 1 筆紀錄！目前總共 ${globalExcelData.length} 筆資料 (存於本機)。`, 'success');
+                    }
+                });
+            } else {
+                updateCloudBadge('offline');
+                showMessage(`成功新增 1 筆紀錄！目前總共 ${globalExcelData.length} 筆資料 (存於本機)。`, 'success');
+            }
+
+            if (customerNameInput && customerNameInput.value.trim() !== '') searchBtn?.click();
+            closeModal();
+        });
+
+        exportBtn?.addEventListener('click', () => {
+            if (globalExcelData.length === 0) return showMessage("目前沒有任何資料可以下載。");
+            try {
+                const cleanDataForExport = globalExcelData.map(row => {
+                    const cleanRow = {};
+                    globalHeaders.forEach(header => { cleanRow[header] = row[header] !== undefined ? row[header] : ""; });
+                    return cleanRow;
+                });
+
+                const worksheet = XLSX.utils.json_to_sheet(cleanDataForExport, { header: globalHeaders });
+                const workbook = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(workbook, worksheet, "拜訪紀錄");
+                
+                const today = new Date().toISOString().split('T')[0];
+                XLSX.writeFile(workbook, `客戶拜訪紀錄_更新於_${today}.xlsx`);
+                showMessage("Excel 下載成功！", 'success');
+            } catch (e) {
+                showMessage("下載 Excel 發生錯誤，請稍後再試。");
+                console.error(e);
+            }
+        });
+
+        resetDataBtn?.addEventListener('click', () => resetConfirmModal?.classList.remove('hidden'));
+        cancelResetBtn?.addEventListener('click', () => resetConfirmModal?.classList.add('hidden'));
+
+        confirmResetBtn?.addEventListener('click', () => {
+            resetConfirmModal?.classList.add('hidden');
+            
+            globalExcelData = [];
+            globalHeaders = [];
+            historyExcelData = null;
+            historyHeaders = null;
+            undoImportBtn?.classList.add('hidden');
+            clearLocalStorage();
+            
+            fileStatus?.classList.add('hidden');
+            if(resultContainer) {
+                resultContainer.innerHTML = '';
+                resultContainer.classList.add('hidden');
+            }
+            emptyState?.classList.remove('hidden');
+            resultCount?.classList.add('hidden');
+            if(customerNameInput) customerNameInput.value = '';
+            if(fileInput) fileInput.value = '';
+            if(batchImportFile) batchImportFile.value = '';
+            
+            if (window.saveExcelToCloud) {
+                updateCloudBadge('syncing');
+                window.saveExcelToCloud([], []).then(() => {
+                    updateCloudBadge('success');
+                    showMessage("✅ 系統資料已全數清除！", "success");
+                });
+            } else {
+                updateCloudBadge('offline');
+                showMessage("✅ 系統資料已全數清除！", "success");
+            }
+        });
+    </script>
+</body>
+</html>
